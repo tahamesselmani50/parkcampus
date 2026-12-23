@@ -1,0 +1,86 @@
+name: ParkCampus CI/CD
+
+on:
+  push:
+    branches: [develop, "projet-*"]
+  pull_request:
+    branches: [develop]
+
+jobs:
+  verifier-et-construire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Récupérer le projet
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Préparer Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Installer les dépendances
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Entraîner et exporter le champion
+        env:
+          MLFLOW_TRACKING_URI: http://127.0.0.1:5000
+        run: |
+          mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
+            --backend-store-uri sqlite:///mlflow.db --serve-artifacts \
+            --artifacts-destination ./mlartifacts \
+            > "$RUNNER_TEMP/parkcampus-mlflow.log" 2>&1 &
+          mlflow_pid=$!
+          trap 'kill "$mlflow_pid" 2>/dev/null || true' EXIT
+
+          curl --fail --silent --show-error --retry 20 \
+            --retry-connrefused --retry-delay 2 \
+            "$MLFLOW_TRACKING_URI/health"
+
+          PYTHONPATH=. python docker/bootstrap_registry.py
+          python -m registry.export_model
+
+      - name: Tester l’API
+        run: python -m pytest -q
+
+      - name: Construire et tester le conteneur
+        run: |
+          docker build -f docker/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "parkcampus-api:$GITHUB_SHA" .
+
+          container_id=$(docker run -d -p 127.0.0.1:8800:8000 "parkcampus-api:$GITHUB_SHA")
+          trap 'docker rm -f "$container_id" >/dev/null' EXIT
+
+          curl --fail --silent --show-error --retry 20 \
+            --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:8800/health
+
+          curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            -d '{"timestamp":"2026-04-06T11:15:00","places_occupees":199,"jour_cours":1,"evenement_prevu":0}' \
+            http://127.0.0.1:8800/predict
+
+      - name: Publier sur GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+
+          docker tag "parkcampus-api:$GITHUB_SHA" "$image:sha-$GITHUB_SHA"
+          docker tag "parkcampus-api:$GITHUB_SHA" "$image:develop"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:develop"
