@@ -1,0 +1,44 @@
+name: parkcampus
+services:
+  mlflow:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: tracking
+    ports:
+      - "127.0.0.1:${PARKCAMPUS_MLFLOW_PORT:-8502}:5000"
+    volumes:
+      - mlflow-state:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 20
+
+  bootstrap:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: bootstrap
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    depends_on:
+      mlflow:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: online
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "127.0.0.1:${PARKCAMPUS_API_PORT:-8802}:8000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+
+volumes:
+  mlflow-state:
