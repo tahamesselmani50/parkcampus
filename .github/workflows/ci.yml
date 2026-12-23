@@ -55,7 +55,7 @@ jobs:
 
       - name: Construire et tester le conteneur
         run: |
-          docker build -f docker/Dockerfile \
+          docker build --platform linux/amd64 --provenance=false -f docker/Dockerfile \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             -t "parkcampus-api:$GITHUB_SHA" .
 
