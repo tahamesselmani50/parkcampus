@@ -16,7 +16,7 @@ Quand un parking approche de sa capacité maximale, une alerte à l’avance peu
 - **Entrées** · Occupation actuelle, horaire, jour de la semaine, présence de cours et événement prévu.
 - **Cible** · `1` si l’occupation atteint au moins 180 places à l’instant `t + 30 min`, `0` sinon.
 - **Comparaison** · Une référence qui prolonge l’état actuel, une régression logistique et une forêt aléatoire. Le F1 de la classe saturée servira à comparer les essais. Le rappel et la matrice de confusion feront apparaître les saturations manquées et les fausses alertes.
-- **Découpage** · Semaines 1 à 5 pour l’entraînement, semaine 6 pour la sélection et semaines 7 et 8 pour le test final. Les lignes dont la cible franchit une frontière entre lots seront retirées.
+- **Découpage** · Semaines 1 à 4 pour l’entraînement, semaines 5 et 6 pour la sélection et semaines 7 et 8 pour le test final. La semaine 6 seule compte deux saturations. Les lignes dont la cible franchit une frontière entre lots sont retirées.
 
 Les résultats mesureront la performance sur le scénario simulé. Une évaluation sur des relevés réels serait nécessaire avant un usage sur le campus.
 
