@@ -60,13 +60,30 @@ jobs:
             -t "parkcampus-api:$GITHUB_SHA" .
 
           container_id=$(docker run -d -p 127.0.0.1:8800:8000 "parkcampus-api:$GITHUB_SHA")
-          trap 'docker rm -f "$container_id" >/dev/null' EXIT
+          trap 'result=$?; if [ "$result" -ne 0 ]; then docker logs "$container_id" || true; fi; docker rm -f "$container_id" >/dev/null || true' EXIT
 
-          curl --fail --silent --show-error --retry 20 \
-            --retry-connrefused --retry-delay 2 \
+          for attempt in {1..35}; do
+            health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id")
+            if [[ "$health" == healthy ]]; then
+              break
+            fi
+            state=$(docker inspect --format '{{.State.Status}}' "$container_id")
+            if [[ "$state" != running || "$health" == unhealthy ]]; then
+              echo "Le conteneur ParkCampus n'a pas démarré : $state / $health"
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$health" != healthy ]]; then
+            echo "L'API ParkCampus n'est pas prête après 70 secondes."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --retry 3 \
+            --retry-all-errors --retry-delay 2 --max-time 5 \
             http://127.0.0.1:8800/health
 
-          curl --fail --silent --show-error \
+          curl --fail --silent --show-error --max-time 10 \
             -H 'Content-Type: application/json' \
             -d '{"timestamp":"2026-04-06T11:15:00","places_occupees":199,"jour_cours":1,"evenement_prevu":0}' \
             http://127.0.0.1:8800/predict
