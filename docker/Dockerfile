@@ -20,6 +20,15 @@ COPY docker/bootstrap_registry.py bootstrap_registry.py
 USER 10001
 CMD ["python", "bootstrap_registry.py"]
 
+FROM bootstrap AS ci-env
+USER root
+COPY requirements-dev.txt .
+RUN pip install --no-cache-dir -r requirements-dev.txt && install -d -o parkcampus -g parkcampus /app/api
+COPY api/app.py api/app.py
+COPY ci/prepare_model.sh ci/prepare_model.sh
+COPY tests/ tests/
+USER 10001
+
 FROM dependencies AS online
 COPY api/app.py api/app.py
 USER 10001
